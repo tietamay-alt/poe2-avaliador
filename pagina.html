@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>PoE2 avaliador</title>
+<style>
+:root{--bg:#061012;--card:#0b3533;--acc:#1cc8b4;--tx:#e6f4f2;--mut:#8fb5b0;--red:#e0706a;--blu:#7fb2ff}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:18px}
+h1{color:var(--acc);margin:0}.sub{color:var(--mut);margin:2px 0 14px}
+h2{margin:22px 0 6px;border-bottom:2px solid var(--c,var(--acc));padding-bottom:3px;color:var(--c,var(--acc))}
+.it{background:var(--card);border-radius:8px;padding:8px 12px;margin:6px 0;display:flex;gap:12px;align-items:flex-start}
+.it .n{font-weight:600}.it .b{color:var(--mut);font-size:12px}.it .p{margin-left:auto;text-align:right;min-width:210px}
+.m{color:var(--mut);font-size:12px}button{background:#0f4744;color:var(--tx);border:0;border-radius:5px;padding:3px 8px;cursor:pointer;margin-left:4px}
+button:hover{background:var(--acc);color:#061012}a{color:var(--acc)}
+.Unique{color:#e0a060}.Rare{color:#e8e070}.Magic{color:var(--blu)}
+</style></head><body><main>
+<h1>PoE2 avaliador</h1>
+<p class="sub" id="topo">carregando...</p>
+<details open style="background:var(--card);border-radius:8px;padding:8px 12px;margin:10px 0"><summary style="cursor:pointer;color:var(--acc);font-weight:600">Comandos (no jogo, com o mouse em cima do item)</summary>
+<table style="border-collapse:collapse;margin:6px 0">
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+Alt+C</b></td><td>Avalia o item: preço, se vale vender, mods bons (★ tier alto) e espaços livres de prefixo/sufixo. Clique na janelinha abre o trade.</td></tr>
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+C</b></td><td>Igual, mas sem os tiers dos mods (o Ctrl+D do Exiled Exchange também conta).</td></tr>
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+Alt+E</b></td><td>Marca o item embaixo do mouse como <b>o que tu está usando</b> naquele encaixe. Depois, todo Ctrl+Alt+C de peça igual diz <b>VALE TROCAR / PARECIDO / NÃO TROCA</b>.</td></tr>
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+Alt+I</b></td><td>Inventário/baú aberto: põe o preço em cima de cada moeda e soma tudo. Passa o mouse nos itens que ele lê o nome.</td></tr>
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+Alt+M</b></td><td>Troca o modo do Ctrl+Alt+I: <i>mouse</i> (passa o mouse e ele lê sozinho) ou <i>tecla</i> (uma leitura por toque).</td></tr>
+<tr><td style="padding:3px 14px 3px 0"><b>Ctrl+Alt+P</b></td><td>Telas de escolha (Runeshape, recompensas): lê as opções e mostra o preço de cada uma.</td></tr>
+</table>
+<p class="m">Cores da janelinha: cinza = comum &middot; azul = vende (3 ex+) &middot; amarelo = bom (20 ex+) &middot; laranja = tem bala (1 divine+). Preços sempre em divine/exalted inteiro, que é como se vende no jogo.</p></details>
+<details style="background:var(--card);border-radius:8px;padding:8px 12px;margin:10px 0"><summary style="cursor:pointer;color:var(--acc);font-weight:600">"Vale trocar?" com o teu personagem de verdade (Path of Building) &mdash; como ligar</summary>
+<p><b>Por quê?</b> Um item que parece melhor no papel pode deixar o teu personagem <b>mais fraco</b>: uma arma com mais dano pode perder o bônus que a tua árvore dá para o tipo de arma que tu usa; uma única pode ter um efeito que a tua habilidade não aproveita; trocar uma peça pode derrubar uma resistência e te deixar morrendo de um golpe. Só o cálculo do personagem inteiro mostra isso. <b>Pra quê:</b> tu copia o item e sabe na hora se ele aumenta ou diminui o teu dano e a tua defesa, sem precisar abrir planilha nem comprar errado.</p>
+<p>O "vale trocar" compara o item que tu copiou com o que tu usa calculando pelo <b>Path of Building</b> (PoB): conta a tua árvore, a ascendência, a habilidade principal e os suportes. Sem isso, ele só soma os números do item (vida, resistência), o que engana em arma e única.</p>
+<ol><li>Abre o <b>Path of Building (PoE2)</b>.</li>
+<li><b>Import/Export Build</b> &gt; <b>Character import</b> &gt; entra com a <b>tua conta da GGG</b> (o login é teu, no site oficial; o avaliador nunca vê senha).</li>
+<li>Escolhe o personagem &gt; <b>Import</b> &gt; <b>Save</b> (Ctrl+S).</li>
+<li>Pronto: o avaliador lê a build salva. Subiu de nível, trocou árvore ou item? Importa e salva de novo.</li></ol>
+<p class="m">O avaliador não mexe no jogo nem na memória dele: só lê o texto do item que tu copia (Ctrl+Alt+C) e a build salva no PoB.</p></details>
+<div id="lista"></div>
+<h2 style="--c:#7fb2ff">Bases brancas valiosas (mapa) <span class="m" id="mapa"></span></h2>
+<p class="m">Base que vale isso branca, sem corromper: Orb of Chance pode virar única cara, ou é base de craft. Essas aparecem destacadas no filtro "Tieta - arco semi-estrito".</p>
+<div id="bases"></div>
+<p style="margin-top:24px"><button onclick="post('/api/limpar').then(atualiza)">limpar a lista</button></p>
+</main>
+<script>
+const GR=[["pra_ti","Luxo pra ti","#1cc8b4"],["vender","Luxo pra vender","#7fb2ff"],["moeda","Moedas","#c9d6d4"],["avaliando","Avaliando","#c9d6d4"],["lixo","Lixo","#e0706a"]];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const post=u=>fetch(u,{method:"POST"});
+function fmt(ex,div){if(ex==null)return"";return div&&ex>=div?(ex/div).toFixed(2)+" div":(+ex).toFixed(ex<10?1:0)+" ex"}
+async function atualiza(){
+ const d=await (await fetch("/api/itens")).json();
+ let h="";
+ for(const [g,nome,cor] of GR){
+  const its=d.itens.filter(x=>x.grupo===g).sort((a,b)=>b.hora-a.hora);
+  if(!its.length)continue;
+  const tot=its.reduce((s,x)=>s+(x.preco&&x.preco.ex?x.preco.ex:0),0);
+  h+=`<h2 style="--c:${cor}">${nome} (${its.length})${tot?" — "+fmt(tot,d.divine):""}</h2>`;
+  for(const x of its){
+   const p=x.preco||{};
+   h+=`<div class="it"><div><div class="n ${x.raridade}">${esc(x.nome)}</div><div class="b">${esc(x.base!==x.nome?x.base:"")} ${esc(x.classe)} · ilvl ${x.ilvl||"-"}${x.corrompido?" · corrompido":""}</div>
+   <div class="m">${esc(x.motivo)}</div></div>
+   <div class="p"><b>${p.ex!=null?fmt(p.ex,d.divine):""}</b><div class="m">${esc(p.texto)}${p.link?` · <a href="${esc(p.link)}" target="_blank">ver no trade</a>`:""}</div>
+   <div style="margin-top:4px"><button onclick="post('/api/reavaliar?id=${x.id}').then(atualiza)">reavaliar</button><button onclick="post('/api/remover?id=${x.id}').then(atualiza)">tirar</button></div></div></div>`;
+  }
+ }
+ document.getElementById("lista").innerHTML=h||"<p class='sub'>Passa o mouse num item no jogo e aperta Ctrl+C.</p>";
+ document.getElementById("topo").textContent=`Liga ${d.liga} · 1 divine = ${d.divine?Math.round(d.divine):"?"} ex (poe2scout) · ${d.fila} na fila do trade`;
+}
+async function bases(){
+ const d=await (await fetch("/api/bases")).json();
+ document.getElementById("mapa").textContent=`(${d.mapa.feitas} de ${d.mapa.total} bases consultadas${d.mapa.rodando?", consultando aos poucos":""})`;
+ document.getElementById("bases").innerHTML=d.bases.length?d.bases.map(b=>`<div class="it"><div><div class="n">${esc(b.base)}</div><div class="b">${esc(b.grupo)} · ${b.n} à venda</div></div><div class="p"><b>${fmt(b.ex,d.divine)}</b></div></div>`).join(""):"<p class=\"m\">Nenhuma ainda.</p>";
+}
+atualiza();setInterval(atualiza,2000);bases();setInterval(bases,15000);
+</script><p style="color:#5f7f7b;font-size:11px;text-align:center;margin:18px 0">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p></body></html>

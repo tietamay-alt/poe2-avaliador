@@ -1,0 +1,6 @@
+dados/*
+!dados/digitos.json
+!dados/moldes/
+__pycache__/
+pob/pob-poe2/
+*.log
