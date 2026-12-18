@@ -4,3 +4,4 @@ dados/*
 __pycache__/
 pob/pob-poe2/
 *.log
+!dados/traducao_pt.json

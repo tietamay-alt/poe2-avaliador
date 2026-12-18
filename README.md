@@ -44,5 +44,9 @@ Para comparar pelo **DPS de verdade** (árvore, ascendência, suportes), coloca 
 ### Leitura da tela (Ctrl+Alt+I)
 Ele reconhece as moedas pelo desenho. Os moldes em `dados/moldes` são de uma tela 1920x1080. Se o teu jogo usa outra resolução, dá Ctrl+Alt+C numa moeda que ele aprende o desenho da tua tela.
 
+## Jogo em português
+
+Funciona com o jogo em inglês ou em português (pt-BR). Em português, o texto que o jogo copia é traduzido para o inglês antes da avaliação, com o dicionário `dados/traducao_pt.json` (nomes de itens do [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), licença MIT, e os atributos do trade oficial em português). Para refazer o dicionário depois de um patch: `python ferramentas/gerar_traducao_pt.py <items.ndjson pt do EE2> <stats pt do trade>`.
+
 ## Licença
 MIT: pode usar, mudar e compartilhar.

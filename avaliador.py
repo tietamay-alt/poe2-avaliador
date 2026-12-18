@@ -14,6 +14,7 @@ Como funciona:
 
 Só usa a biblioteca padrão do Python 3.10+. Não pede login de nada.
 """
+import traducao_pt
 import ctypes
 import datetime
 import json
@@ -778,8 +779,15 @@ def preco_pelo_nome(it):
     """Moeda/ídolo/runa que o poe2scout não lista: o trade pelo nome exato (compra imediata)."""
     q = consulta_base()
     q["query"]["type"] = it["base"]
+    extra_txt = ""
+    # Barya/tablete vale pelo NÍVEL DA ÁREA (18/12: todas davam o mesmo preço, a busca era só pelo nome)
+    m = re.search(r"Area Level:\s*(\d+)", it.get("texto") or "") if isinstance(it.get("texto"), str) else None
+    al = int(m.group(1)) if m else (it.get("ilvl") if "Barya" in it["base"] else 0)
+    if al:
+        q["query"]["filters"]["misc_filters"] = {"filters": {"area_level": {"min": al, "max": al}}}
+        extra_txt = f", área {al}"
     r = resumo_preco(buscar_trade(q), "iguais")
-    r["busca"] = f"{it['base']} (pelo trade: o poe2scout não lista)"
+    r["busca"] = f"{it['base']}{extra_txt} (pelo trade: o poe2scout não lista)"
     if r.get("estado") == "ok":
         r["curva"] = curva({"total": r.get("n", 0)})
     if r.get("estado") == "ok" and not r.get("n"):
@@ -1096,7 +1104,7 @@ def preco_rara(it, sem_corte=None):
         v = valores(m["texto"])
         f = {"id": ids[0]}
         if len(v) == 1 and v[0] > 0:
-            f["value"] = {"min": v[0] if v[0] <= 5 else math.floor(v[0] * 0.85)}   # +1/+2 de nível: exato
+            f["value"] = {"min": v[0] if v[0] <= 5 else math.floor(v[0] * 0.9)}   # +1/+2 de nível: exato
         f["_txt"] = m["texto"]
         filtros.append(f)
         if len(filtros) >= 3:
@@ -1123,7 +1131,7 @@ def preco_rara(it, sem_corte=None):
             v = valores(m["texto"])
             f = {"id": ids[0], "_txt": m["texto"]}
             if len(v) == 1 and v[0] > 0:
-                f["value"] = {"min": v[0] if v[0] <= 5 else math.floor(v[0] * 0.85)}
+                f["value"] = {"min": v[0] if v[0] <= 5 else math.floor(v[0] * 0.9)}
             filtros.append(f)
             if len(filtros) >= 4:
                 break
@@ -1157,7 +1165,10 @@ def preco_rara(it, sem_corte=None):
         passos.append(([], equip, "+ " + ", ".join(f"{k} {v['min']}+" for k, v in equip.items())))
     camadas, ultimo, res_final, completo = [], None, None, False
     # funil de no máximo 3 buscas (antes 5): a cota do trade acaba rápido; a camada do DPS/defesa (a última) fica
-    passos = passos[:3] if len(passos) <= 3 or not equip else passos[:2] + [passos[-1]]
+    # 18/12 (ele: 'tudo é 1 exalted, não está filtrando'): cortar o funil em 3 deixava o último atributo
+    # (ou o DPS) FORA da busca e o preço saía de itens mais fracos. Agora: parentes, o meio e a COMPLETA.
+    if len(passos) > 3:
+        passos = [passos[0], passos[len(passos) // 2], passos[-1]]
     for i, (fs, eq, rot) in enumerate(passos):
         q = consulta_base(extra)
         if not cat:
@@ -1181,8 +1192,12 @@ def preco_rara(it, sem_corte=None):
         r = resumo_preco(ultimo, "parecidos")
         if not completo and r.get("estado") == "ok":
             r["estimado"] = True
-            r["texto"] = (f"ESTIMADO: nenhum igual ao teu à venda; o mais perto ({ultimo['total']}) sai {r.get('faixa') or 'a ' + fmt_curto(r.get('ex', 0))}"
-                          " = piso, o teu é mais raro")
+            ps = ultimo.get("precos") or []
+            topo = ps[-1] if ps else (r.get("ex") or 0)
+            r["ex"] = round(topo, 2)   # os mais fracos vendem até aqui: o teu vale PELO MENOS isso
+            r["texto"] = (f"SEM IGUAL À VENDA: ninguém anuncia essa combinação inteira (o teu é mais raro).\n"
+                          f"Os parecidos MAIS FRACOS ({ultimo['total']}) vão de {fmt_curto(ps[0]) if ps else '?'} a {fmt_curto(topo)}: "
+                          "o teu vale ACIMA disso. Anuncia alto e baixa aos poucos.")
         r["raro"] = (not completo) or ultimo["total"] <= 5
         r["n_iguais"] = ultimo["total"] if completo else 0
     nomes = {"pdps": "DPS físico", "dps": "DPS total", "ar": "armadura", "ev": "evasão", "es": "ES"}
@@ -2337,9 +2352,15 @@ def ler_area():
         if not p:
             return None
         try:
-            return ctypes.wstring_at(p)
+            t = ctypes.wstring_at(p)
         finally:
             kernel32.GlobalUnlock(h)
+        if traducao_pt.eh_pt(t):          # jogo em português: vira o texto em inglês que o resto entende
+            try:
+                t = traducao_pt.traduzir(t)
+            except Exception as e:
+                log("erro traduzindo do português", e)
+        return t
     finally:
         user32.CloseClipboard()
 
@@ -3659,8 +3680,29 @@ def partes_preco(p):
         return [("img", p["moeda"]), ("txt", f"×{p.get('pilha', 1)}"), ("pequeno", "=")] + valor(ex)
     if ex == 0:
         return [("txt", "ninguém vendendo")]
+    if (p.get("texto") or "").startswith("SEM IGUAL"):
+        return [("pequeno", "mais de")] + valor(ex)
+    if ex < 2 and not p.get("raro"):     # 1 ex = o piso do trade: na prática não vende
+        return [("txt", "LIXO"), ("pequeno", "(o piso do trade, ~1 ex)")]
     return valor(ex)
 
+
+
+def raridade_mercado(p):
+    """Uma linha: o item é RARO ou COMUM no mercado (pelo número de iguais à venda)."""
+    if not p or p.get("estado") != "ok":
+        return (p or {}).get("texto", "")[:80] if p else ""
+    t = p.get("texto") or ""
+    if t.startswith("SEM IGUAL") or (p.get("raro") and not p.get("n_iguais") and p.get("estimado")):
+        return "RARO · ninguém vende igual (vale acima do preço)"
+    n = p.get("n_iguais") if p.get("n_iguais") is not None else p.get("n")
+    if n is None:
+        return ""
+    if n <= 5:
+        return f"RARO · só {n} igua{'l' if n == 1 else 'is'} à venda"
+    if n <= 50:
+        return f"POUCO COMUM · {n} à venda"
+    return f"COMUM · {n if n < 10000 else '10 mil+'} à venda"
 
 def janelinha():
     import tkinter as tk
@@ -3863,13 +3905,14 @@ def janelinha():
                             pequeno = tipo in ("pequeno", "img")
                             tk.Label(linha_preco, text=v, bg="#061012", fg="#8fb5b0" if pequeno else "#e6f4f2",
                                      font=("Segoe UI", 11 if pequeno else 18, "bold")).pack(side="left", padx=(2, 4))
+                    # 18/12 (ele: 'layout poluído; preço em exalted/divine e mostrar se é raro ou não'):
+                    # janelinha LIMPA = nome, preço, RARO/COMUM numa linha, e só os atributos que pesam.
                     if p.get("moeda"):
-                        det = f"~{fmt_ex(p['unidade'])} cada (mercado)" if (it.get("pilha") or 1) > 1 else "preço de mercado"
+                        det = f"~{fmt_ex(p['unidade'])} cada" if (it.get("pilha") or 1) > 1 else ""
                     else:
-                        det = p.get("texto") or "sem preço (não é item de mercado)"
-                    l_preco.config(text=det, fg="#1cc8b4" if p.get("oportunidade") else "#8fb5b0",
-                                   font=("Segoe UI", 10, "bold" if p.get("oportunidade") else "normal"))
-                    extra = []
+                        det = raridade_mercado(p)
+                    l_preco.config(text=det, fg=("#1cc8b4" if det.startswith("RARO") else "#8fb5b0"),
+                                   font=("Segoe UI", 12, "bold"))
                     cmp_ = item.get("compara") or {}
                     if cmp_.get("titulo") and not moeda_simples:
                         cor_t = {"sim": "#1cc8b4", "depois": "#1cc8b4", "nao": "#e07a6a", "talvez": "#d6d6d6"}.get(
@@ -3880,30 +3923,17 @@ def janelinha():
                         l_troca_frase.pack(anchor="w", after=l_troca, pady=(0, 6))
                     else:
                         l_troca.pack_forget(); l_troca_frase.pack_forget()
-                    if p.get("busca"):
-                        extra.append("procurei: " + p["busca"])
-                    if p.get("curva"):
-                        extra.append(p["curva"])
-                    if p.get("craft"):
-                        extra.append(p["craft"])
-                    if p.get("camadas"):
-                        extra.append("funil: " + p["camadas"])
-                    if moeda_simples:
-                        extra = []
-                    l_motivo.config(text="\n".join(extra), fg="#c9d6d4")
+                    l_motivo.config(text="", fg="#c9d6d4")
+                    l_grupo.pack_forget()
                     for w in caixa_mods.winfo_children():
                         w.destroy()
-                    for m in marcar_mods(it)[:10]:
-                        forte = bool(m["marcas"])
-                        cor = "#1cc8b4" if any(x.startswith("★") for x in m["marcas"]) else ("#e6f4f2" if forte else "#5f7f7b")
-                        txt = (" ".join(m["marcas"]) + "  " if forte else "     ") + m["texto"]
-                        tk.Label(caixa_mods, text=txt, bg="#061012", fg=cor, justify="left", wraplength=440,
-                                 font=("Segoe UI", 10, "bold" if forte else "normal")).pack(anchor="w")
-                    if it["mods"] and not any(m.get("tier") for m in it["mods"]):
-                        tk.Label(caixa_mods, text="(Ctrl+Alt+C mostra os tiers)", bg="#061012", fg="#5f7f7b",
-                                 font=("Segoe UI", 9)).pack(anchor="w")
+                    if not moeda_simples:
+                        for m in [m for m in marcar_mods(it) if m["marcas"]][:4]:
+                            cor = "#1cc8b4" if any(x.startswith("★") for x in m["marcas"]) else "#e6f4f2"
+                            tk.Label(caixa_mods, text="• " + m["texto"], bg="#061012", fg=cor, justify="left",
+                                     wraplength=400, font=("Segoe UI", 10)).pack(anchor="w")
                     if p.get("link"):
-                        tk.Label(caixa_mods, text="clique aqui para abrir essa busca no trade", bg="#061012",
+                        tk.Label(caixa_mods, text="clique: abre no trade", bg="#061012",
                                  fg="#5f7f7b", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
                     ligar_clique(quadro)
                     if novo:
