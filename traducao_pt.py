@@ -161,3 +161,33 @@ def traduzir(texto):
                     novas.append(_mod(s) if re.search(r"\d", s) else s)
         partes.append("\n".join(novas))
     return "".join(partes)
+
+
+def nome_da_tela(lido, corte=0.85):
+    """Nome em português lido da tela (o OCR erra uma letra ou outra) -> o nome em inglês; None se não conhecer."""
+    import difflib
+    global _MINUSC
+    if _MINUSC is None:
+        _MINUSC = {k.lower(): v for k, v in _dic()["nomes"].items()}
+    alvo = re.sub(r"\s+", " ", lido).strip().lower()
+    if alvo in _MINUSC:
+        return _MINUSC[alvo]
+    nums = re.findall(r"\d+", alvo)              # 'Nível 17' não pode virar 'Nível 16'
+    for k in difflib.get_close_matches(alvo, list(_MINUSC), n=5, cutoff=corte):
+        if re.findall(r"\d+", k) == nums:
+            return _MINUSC[k]
+    return None
+
+
+_MINUSC = None
+
+
+def nome_ingles(lido):
+    """Jogo em inglês: devolve o próprio nome quando ele existe de verdade (para não trocar por um parecido)."""
+    global _INGLES
+    if _INGLES is None:
+        _INGLES = {v.lower(): v for v in _dic()["nomes"].values()}
+    return _INGLES.get(re.sub(r"\s+", " ", lido).strip().lower())
+
+
+_INGLES = None

@@ -984,7 +984,10 @@ VALOR_MOD = [
     (r"to (evasion rating|armour)$", 0.35),
     (r"to maximum mana$", 0.3),
     (r"leech|life on hit|gain .* life per enemy", 0.3),
-    (r"life regeneration|mana regeneration", 0.25),
+    (r"life regeneration per second|increased life regeneration rate", 0.45),   # vida/s alta: build de vida procura
+    (r"increased mana regeneration rate", 0.4),
+    (r"mana regeneration", 0.25),
+    (r"per enemy killed", 0.3),
     (r"to accuracy rating", 0.25),
     (r"light radius|thorns|attribute requirements|stun|knockback|flask|charm", 0.1),
 ]
@@ -1006,7 +1009,10 @@ def nota_mod(m):
     base = valor_base(m["texto"])
     tier = m.get("tier")
     fator = FATOR_TIER.get(tier, 0.2) if tier else 0.6   # sem Ctrl+Alt+C não dá para saber o tier
-    return round(base * fator, 2)
+    n = base * fator
+    if tier == 1 and base >= 0.25:
+        n = max(n, PRESTA)       # T1 de atributo útil sempre entra na busca: é o topo que dá para rolar
+    return round(n, 2)
 
 
 PRESTA = 0.45     # a partir dessa nota o atributo entra na busca e conta como 'presta'
@@ -1088,7 +1094,8 @@ def preco_rara(it, sem_corte=None):
     STATS_PRONTO.wait(180)
     cat0 = CATEGORIA.get(it["classe"], "")
     if sem_corte is None:
-        sem_corte = "Jewel" in it["classe"]   # joia: a minha lista de 'procurados' não serve; vale o mercado
+        # mágica tem no máximo 2 atributos: a busca leva TODOS, porque o preço é o da combinação exata
+        sem_corte = "Jewel" in it["classe"] or it.get("raridade") == "Magic"   # joia: a minha lista de 'procurados' não serve; vale o mercado
     filtros = []
     ordem = sorted(it["mods"], key=ordem_tier) if sem_corte else sorted(it["mods"], key=peso_mod, reverse=True)
     for m in ordem:
@@ -1209,7 +1216,7 @@ def preco_rara(it, sem_corte=None):
         r["combina"] = tema
     if it["raridade"] == "Magic" and filtros and r.get("estado") == "ok":
         try:
-            r["craft"] = analise_craft(it, extra, filtros[0], r.get("ex") or 0)
+            r["craft"] = analise_craft(it, extra, filtros[:2], r.get("ex") or 0)
         except Exception as e:
             log("craft", e)
     r["curva"] = curva({"total": r.get("n", 0)}) if r.get("estado") == "ok" and completo else ""
@@ -1335,6 +1342,18 @@ def custo_craft(it):
     return round(aug + px("Regal Orb") + 2 * (px("Exalted Orb") or 1), 1)
 
 
+def dica_base_craft(it):
+    """Mágica/branca de item level alto com tier de topo e espaço livre: base para Exalted Greater/Perfect."""
+    if it.get("raridade") not in ("Normal", "Magic") or it.get("ilvl", 0) < 75:
+        return ""
+    bons = [m for m in it["mods"] if m["tipo"] == "explicit" and (m.get("tier") or 99) <= 2 and nota_mod(m) >= 0.25]
+    if it.get("raridade") == "Magic" and not bons:
+        return ""
+    livres = 6 - len([m for m in it["mods"] if m["tipo"] == "explicit"])
+    return (f"BASE BOA PARA CRAFT: item level {it['ilvl']} (aceita os T1), {len(bons)} atributo(s) T1/T2, "
+            f"{livres} espaço(s) livre(s): Regal + Exalted Greater/Perfect puxam tier alto")
+
+
 def analise_craft(it, extra, f1, valor_base):
     """Base mágica: vende como está, crafta, ou compra a rara pronta? Compara os três números."""
     ex2 = json.loads(json.dumps(extra))
@@ -1342,14 +1361,18 @@ def analise_craft(it, extra, f1, valor_base):
     q = consulta_base(ex2)
     if "category" not in ex2["type_filters"]["filters"]:
         q["query"]["type"] = it["base"]
-    q["query"]["stats"] = [{"type": "and", "filters": [{k: v for k, v in f1.items() if k != "_txt"}]}]
+    fs = f1 if isinstance(f1, list) else [f1]
+    q["query"]["stats"] = [{"type": "and", "filters": [{k: v for k, v in f.items() if k != "_txt"} for f in fs]}]
     res = buscar_trade(q)
     if not res or not res.get("precos"):
         return "rara pronta com esse atributo: ninguém vendendo (craftar pode valer: sem concorrência)"
     p = res["precos"][:5]
     pronta = statistics.median(p)
     custo = custo_craft(it)
-    base = f"base {fmt_curto(valor_base)} · craft ~{fmt_curto(custo)} · rara pronta {fmt_curto(pronta)}"
+    base = f"base {fmt_curto(valor_base)} · craft ~{fmt_curto(custo)} · rara pronta (com os mesmos atributos) {fmt_curto(pronta)}"
+    dica = dica_base_craft(it)
+    if dica:
+        base = dica + "\n" + base
     if valor_base >= custo and valor_base >= pronta * 0.5:
         return base + " → VENDE A BASE (ela vale mais que o trabalho)"
     if pronta >= (valor_base + custo) * 3:
@@ -1736,7 +1759,8 @@ def novo_item(texto):
             log("erro comparando:", e)
         p0 = velho.get("preco") or {}
         sem_resposta = p0.get("estado") in ("sem", "erro") and time.time() - velho.get("avaliado", 0) > 60
-        if sem_resposta or time.time() - velho.get("avaliado", 0) > 1800:   # sem preço, ou com mais de 30 min
+        logica_velha = velho.get("versao_preco") != VERSAO_PRECO    # avaliado antes de uma mudança na lógica
+        if sem_resposta or logica_velha or time.time() - velho.get("avaliado", 0) > 1800:   # sem preço, ou com mais de 30 min
             velho["preco"] = None
             avaliar(velho)
         return
@@ -1750,9 +1774,13 @@ def novo_item(texto):
     avaliar(item)
 
 
+VERSAO_PRECO = 2   # subir quando a lógica do preço mudar: item já visto é reavaliado no próximo Ctrl+Alt+C
+
+
 def avaliar(item):
     it = item["lido"]
     item["avaliado"] = time.time()
+    item["versao_preco"] = VERSAO_PRECO
     try:
         item["compara"] = comparar(it, item["texto"])
     except Exception as e:
@@ -2391,6 +2419,7 @@ import subprocess
 
 OCR_PS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr_tela.ps1")
 _QTD = re.compile(r"^\s*([0-9lIi|]{1,2})\s*[xX×]\s+(.+)$")
+_QTD_PT = re.compile(r"^\s*([0-9lIi|]{1,2})\s+(\D.{3,})$")      # em português o jogo escreve sem o x: '1 Runa da Caçada'
 
 
 def ler_tela(arquivo=None):
@@ -2408,6 +2437,15 @@ def opcoes_da_tela(linhas):
     for l in linhas:
         l = l.replace("’", "'").replace("`", "'").strip(" ,.-")
         m = _QTD.match(l)
+        ingles = None
+        if not m:                       # sem o x só vale se o resto for um item conhecido (senão é texto solto)
+            m = _QTD_PT.match(l)
+            ingles = traducao_pt.nome_da_tela(m.group(2).strip(" ,.-")) if m else None
+            if m and not ingles and m.group(2).strip(" ,.-").lower() not in MERCADO.precos:
+                m = None
+        else:
+            n0 = m.group(2).strip(" ,.-")
+            ingles = traducao_pt.nome_da_tela(n0) or traducao_pt.nome_ingles(n0)
         qtd, nome = 1, l
         if m:
             q = m.group(1).replace("l", "1").replace("I", "1").replace("i", "1").replace("|", "1")
@@ -2417,9 +2455,12 @@ def opcoes_da_tela(linhas):
             continue
         if not m and not re.match(r"^(skill|support)\s*:", nome, re.I):
             continue          # título, rodapé, 'Undiscovered'...
-        alvo = nome.lower()
-        achou = difflib.get_close_matches(alvo, nomes, n=1, cutoff=0.78)
-        if not achou:   # nome cortado na borda ('Vorana's Sag'): procura pelo começo
+        alvo = (ingles or nome).lower()
+        if ingles:      # nome certo do dicionário: sem chute de item parecido
+            achou = [alvo] if alvo in MERCADO.precos else []
+        else:
+            achou = difflib.get_close_matches(alvo, nomes, n=1, cutoff=0.78)
+        if not achou and not ingles:   # nome cortado na borda ('Vorana's Sag'): procura pelo começo
             achou = [k for k in nomes if k.startswith(alvo[:max(8, len(alvo) - 2)])][:1]
         if achou:
             p = MERCADO.precos[achou[0]]
@@ -2432,8 +2473,44 @@ def opcoes_da_tela(linhas):
             saida.append({"nome": nome, "qtd": qtd, "ex": pr["ex"] * qtd, "un": pr["ex"], "n": p.get("qtd", 0),
                           "id": p.get("id"), "obs": " · ".join(obs)})
         else:
-            saida.append({"nome": nome, "qtd": qtd, "ex": None, "obs": "sem preço no poe2scout"})
+            ex = preco_tela_trade(ingles) if ingles else None
+            saida.append({"nome": nome, "qtd": qtd, "ex": ex * qtd if ex else None,
+                          "obs": "pelo trade" if ex else "ninguém vendendo no trade" if ex == 0 else "sem preço"})
     return saida
+
+
+_TELA_TRADE = {}        # nome em inglês -> (hora, ex): a mesma runa aparece várias vezes na mesma meia hora
+
+
+def preco_tela_trade(ingles):
+    """Opção que o poe2scout não lista: uma consulta no trade pelo nome exato (guarda 30 min por causa da cota)."""
+    hora, ex = _TELA_TRADE.get(ingles, (0, None))
+    if time.time() - hora < 1800:
+        return ex
+    if time.time() < LIM.bloqueio:
+        return None
+    try:
+        q = consulta_base()
+        q["query"]["type"] = ingles
+        res = resumo_preco(buscar_trade(q), "iguais")
+        if res.get("estado") != "ok":       # trade fora/barrando: não guarda, tenta na próxima
+            return None
+        ex = res.get("ex") or 0             # 0 = ninguém vendendo
+    except Exception as e:
+        log("preço da opção da tela falhou:", ingles, e)
+        return None
+    _TELA_TRADE[ingles] = (time.time(), ex)
+    return ex
+
+
+def aviso_curto(o):
+    """O aviso da opção em 1 ou 2 palavras, para a lista caber na janelinha."""
+    t = o.get("obs") or ""
+    for chave, curto in (("sorteio", "sorteio"), ("ninguém", "ninguém vende"), ("sem preço", "sem preço"),
+                         ("caindo", "caindo"), ("pico", "subiu agora"), ("poucos", "pouca venda")):
+        if chave in t:
+            return curto
+    return ""
 
 
 def escolha_na_tela(arquivo=None):
@@ -2471,7 +2548,8 @@ def escolha_na_tela(arquivo=None):
             "ilvl": 0, "nivel_req": 0, "req": {}, "pilha": 1, "mods": mods, "corrompido": False, "outros": [],
             "prop": {}, "prefixos": 0, "sufixos": 0, "com_cab": False, "texto_mods": ""}
     preco = {"estado": "ok", "ex": melhor["ex"] if melhor else None, "texto": texto, "tela": True,
-             "curva": "preço: poe2scout (média do mercado); confere com Ctrl+Alt+C antes de vender"}
+             "curva": "preço: poe2scout (média do mercado); confere com Ctrl+Alt+C antes de vender",
+             "opcoes": [{"t": f"{o['qtd']}x {o['nome']}", "v": v(o) if o["ex"] else "—", "obs": aviso_curto(o)} for o in ops]}
     if not melhor:
         preco["estado"] = "sem"
     item = {"id": f"{int(time.time() * 1000)}", "hora": time.time(), "texto": "TELA\n" + "\n".join(linhas),
@@ -3897,7 +3975,12 @@ def janelinha():
                     estado["link"] = p.get("link")
                     for w in linha_preco.winfo_children():
                         w.destroy()
-                    partes = partes_preco(p)
+                    partes = [] if p.get("opcoes") else partes_preco(p)     # na escolha o preço vai na lista
+                    if p.get("opcoes"):
+                        linha_preco.pack_forget(); l_preco.pack_forget(); l_motivo.pack_forget()
+                    elif not linha_preco.winfo_manager():
+                        for w in (linha_preco, l_preco, l_motivo):
+                            w.pack(anchor="w", before=caixa_mods)
                     for tipo, v in partes:
                         if tipo == "img" and imagem(v):
                             tk.Label(linha_preco, image=imagem(v), bg="#061012").pack(side="left")
@@ -3927,12 +4010,24 @@ def janelinha():
                     l_grupo.pack_forget()
                     for w in caixa_mods.winfo_children():
                         w.destroy()
-                    if not moeda_simples:
+                    if p.get("opcoes"):       # runas/recompensas: a lista do maior para o menor valor (20/12: tinha sumido)
+                        l_nome.config(text="Qual vale mais")
+                        l_preco.config(text="")
+                        for i, o in enumerate(p["opcoes"]):
+                            topo = i == 0 and o["v"] != "—"
+                            f = ("Segoe UI", 13 if topo else 11, "bold" if topo else "normal")
+                            for c, (txt, cor) in enumerate(((o["v"], "#1cc8b4" if topo else "#e6f4f2"),
+                                                            (o["t"], "#1cc8b4" if topo else "#c9d6d4"),
+                                                            (o["obs"], "#8fb5b0"))):
+                                tk.Label(caixa_mods, text=txt, bg="#061012", fg=cor,
+                                         font=f if c < 2 else ("Segoe UI", 9)).grid(
+                                    row=i, column=c, sticky="e" if c == 0 else "w", padx=(0, 10))
+                    elif not moeda_simples:
                         for m in [m for m in marcar_mods(it) if m["marcas"]][:4]:
                             cor = "#1cc8b4" if any(x.startswith("★") for x in m["marcas"]) else "#e6f4f2"
                             tk.Label(caixa_mods, text="• " + m["texto"], bg="#061012", fg=cor, justify="left",
                                      wraplength=400, font=("Segoe UI", 10)).pack(anchor="w")
-                    if p.get("link"):
+                    if p.get("link") and not p.get("opcoes"):
                         tk.Label(caixa_mods, text="clique: abre no trade", bg="#061012",
                                  fg="#5f7f7b", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
                     ligar_clique(quadro)
