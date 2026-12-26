@@ -1,7 +1,7 @@
 # Reconhece as moedas do inventário (e da aba do baú, se aberta) pelo ÍCONE e lê a quantidade pelo OCR do Windows.
 # Uso: inventario.ps1 -Icones <pasta de png> [-Arquivo print.png]
 # Sai JSON: [{"area":"inv","col":0,"lin":0,"cand":"chaos:22.1|greater-chaos-orb:22.1|...","faixa":"0101...","romano":"XIII"}, ...]
-param([string]$Icones, [string]$Arquivo = "", [string]$Moldes = "")
+param([string]$Icones, [string]$Arquivo = "", [string]$Moldes = "", [switch]$Ritual)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
@@ -33,6 +33,8 @@ public static class Inv {
         double r = 0, g = 0, b = 0; int n = 0;
         for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
             int k = (y * w + x) * 4; double a = px[k + 3] / 255.0;
+            if (Cinza) { double l = 0.114 * px[k] + 0.587 * px[k + 1] + 0.299 * px[k + 2];
+                b += l * a + fundo[2] * (1 - a); g += l * a + fundo[1] * (1 - a); r += l * a + fundo[0] * (1 - a); n++; continue; }
             b += px[k] * a + fundo[2] * (1 - a); g += px[k + 1] * a + fundo[1] * (1 - a); r += px[k + 2] * a + fundo[0] * (1 - a); n++;
         }
         if (n == 0) n = 1; o[0] = r / n; o[1] = g / n; o[2] = b / n;
@@ -49,6 +51,15 @@ public static class Inv {
     // item de várias casas (anel, luva...): a beirada da casa não é o fundo escuro, o desenho continua para a vizinha
     // item de várias casas: na divisa com a vizinha não aparece a linha da grade (escura e azulada)
     public static double Gx, Gy, Gp;
+    // Ritual: linhas da grade douradas (não azuis) e item sem Tribute que chega desenhado em CINZA
+    static bool Rit = false, Cinza = false;
+    static bool EhCinza(byte[] px, int w, int x, int y, int lado) {
+        double s = 0; int n = 0;
+        for (int j = lado / 4; j < lado; j++) for (int i = 0; i < lado; i++) { int k = ((y + j) * w + x + i) * 4;
+            int mx = Math.Max(px[k], Math.Max(px[k + 1], px[k + 2])), mn = Math.Min(px[k], Math.Min(px[k + 1], px[k + 2]));
+            if (mx > 90) { s += mx - mn; n++; } }
+        return n > 0 && s / n < 14;
+    }
     static bool Grande(byte[] px, int w, int cx, int cy, int p, int col, int lin, int cols, int lins) {
         Func<int, int, bool> grade = (xx, yy) => { int k = (yy * w + xx) * 4; int B = px[k], G = px[k + 1], R = px[k + 2]; return R + G + B < 170 && B >= R; };
         for (int e = 0; e < 4; e++) {
@@ -89,12 +100,12 @@ public static class Inv {
         return o;
     }
     // faixa do número da pilha (34x13 a partir de +3,+4 da casa): 1 = pixel branco do texto
-    static string Faixa(byte[] px, int w, int cx, int cy) {
+    static string Faixa(byte[] px, int w, int cx, int cy, int corte) {
         var sb = new System.Text.StringBuilder();
         for (int y = 0; y < 13; y++) for (int x = 0; x < 34; x++) {
             int k = ((cy + 4 + y) * w + cx + 3 + x) * 4; int b = px[k], g = px[k + 1], r = px[k + 2];
             int mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
-            sb.Append(mn > 160 && mx - mn < 60 ? '1' : '0');
+            sb.Append(mn > corte && mx - mn < 60 ? '1' : '0');
         }
         return sb.ToString();
     }
@@ -119,7 +130,7 @@ public static class Inv {
     }
     // uma área em grade: devolve "col;lin;id;dist;id2;dist2" de cada casa não vazia
     public static List<string> Grade(Bitmap tela, string area, double gx, double gy, double passo, int cols, int lins) {
-        int w, h; var px = Bytes(tela, out w, out h); var res = new List<string>(); Gx = gx; Gy = gy; Gp = passo;
+        int w, h; var px = Bytes(tela, out w, out h); var res = new List<string>(); Gx = gx; Gy = gy; Gp = passo; Rit = area == "rit"; Cinza = false;
         var cache = new Dictionary<string, double[,,]>();
         for (int lin = 0; lin < lins; lin++) for (int col = 0; col < cols; col++) {
             int x = (int)Math.Round(gx + col * passo) + 3, y = (int)Math.Round(gy + lin * passo) + 3, lado = (int)passo - 6;
@@ -132,12 +143,16 @@ public static class Inv {
             double m = 0, v = 0, nn = 0;
             for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { double l = dc[i, j, 0] + dc[i, j, 1] + dc[i, j, 2]; m += l; v += l * l; nn++; }
             m /= nn; v = v / nn - m * m; if (v < 200) continue;
-            if (Grande(px, w, x - 3, y - 3, (int)passo, col, lin, cols, lins)) continue;
+            if (!Rit && Grande(px, w, x - 3, y - 3, (int)passo, col, lin, cols, lins)) continue;
             // semelhança = correlação das cores (sem o brilho/contraste), fora o canto do número e a faixa de baixo
             var vc = Normal(dc); var top = new List<KeyValuePair<double, string>>(); var topL = new List<KeyValuePair<double, string>>();
             var topM = new List<KeyValuePair<double, string>>();
+            bool cz = Rit && EhCinza(px, w, x, y, lado);
             foreach (var ic in Lista) {
+                if (cz && ic.Molde) continue;
+                Cinza = cz;
                 var di = ic.Molde ? Desc(ic.Px, ic.W, 3, 3, ic.W - 6, f) : Desc(ic.Px, ic.W, 0, 0, Math.Min(ic.W, ic.H), f); var vi = Normal(di);
+                Cinza = false;
                 double r = 0; for (int q = 0; q < vc.Length; q++) r += vc[q] * vi[q];
                 if (ic.Molde) { topM.Add(new KeyValuePair<double, string>(1 - r / vc.Length, ic.Id)); continue; }
                 top.Add(new KeyValuePair<double, string>(1 - r / vc.Length, ic.Id));
@@ -156,7 +171,7 @@ public static class Inv {
             topM.Sort((p1, p2) => p1.Key.CompareTo(p2.Key));
             var candM = new System.Text.StringBuilder();
             for (int q = 0; q < Math.Min(3, topM.Count); q++) candM.Append((q > 0 ? "|" : "") + topM[q].Value + ":" + (topM[q].Key * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
-            res.Add(area + ";" + col + ";" + lin + ";" + cand + ";" + Faixa(px, w, x - 3, y - 3) + ";" + candL + ";" + candM + ";" + FaixaR(px, w, x - 3, y - 3));
+            res.Add(area + ";" + col + ";" + lin + ";" + cand + ";" + Faixa(px, w, x - 3, y - 3, cz ? 125 : 160) + ";" + candL + ";" + candM + ";" + FaixaR(px, w, x - 3, y - 3) + ";" + (cz ? "1" : "0"));
         }
         return res;
     }
@@ -202,9 +217,11 @@ function Ocr($x, $y, $l, $a, $f) {
 }
 
 # grades medidas na tela 1920x1080 (09/12): inventário 12x5, aba do baú 12x12
+if ($Ritual) { $areas = @(@{ n = "rit"; x = 306.6; y = 266.4; p = 52.63; c = 12; l = 10 }) } else {   # favores do Ritual (25/12)
 $areas = @(@{ n = "inv"; x = 1270.0; y = 588.0; p = 52.75; c = 12; l = 5 })
 $titulo = (Ocr 150 30 300 60 2 | ForEach-Object { $_.t }) -join " "
 if ($titulo -match "(?i)stash") { $areas += @{ n = "bau"; x = 17.0; y = 127.0; p = 52.15; c = 12; l = 12 } }
+}
 
 function OcrImg($bmp) {
     $tmp = Join-Path $env:TEMP ("poe2_inv_" + [guid]::NewGuid().ToString("N") + ".png")
@@ -242,7 +259,7 @@ foreach ($a in $areas) {
     $linhas = @([Inv]::Grade($tela, $a.n, $a.x, $a.y, $a.p, $a.c, $a.l))
     for ($i = 0; $i -lt $linhas.Count; $i++) {
         $p = $linhas[$i].Split(";")
-        $saida += [pscustomobject]@{ area = $p[0]; col = [int]$p[1]; lin = [int]$p[2]; cand = $p[3]; faixa = $p[4]; candL = $p[5]; candM = $p[6]; faixaR = $p[7] }
+        $saida += [pscustomobject]@{ area = $p[0]; col = [int]$p[1]; lin = [int]$p[2]; cand = $p[3]; faixa = $p[4]; candL = $p[5]; candM = $p[6]; faixaR = $p[7]; cinza = $p[8] -eq "1" }
     }
 }
 $tela.Dispose()

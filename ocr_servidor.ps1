@@ -17,8 +17,9 @@ while ($true) {
     if ($null -eq $arq) { break }
     $out = @()
     try {
-        $f = Esperar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($arq.Trim().Replace("/", "\"))) ([Windows.Storage.StorageFile])
-        $fl = Esperar ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        # lê tudo para a memória: aberto pelo Windows, o arquivo ficava preso e a 9ª leitura falhava
+        $ms = New-Object IO.MemoryStream (,[IO.File]::ReadAllBytes($arq.Trim()))
+        $fl = [IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
         $dec = Esperar ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($fl)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $sb = Esperar ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
         $r = Esperar ($motor.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult]); $fl.Dispose()
