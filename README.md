@@ -17,7 +17,7 @@ Passa o mouse num item do **Path of Exile 2**, aperta um atalho e ele te diz **q
 | **Ctrl+Alt+M** | Troca o modo do Ctrl+Alt+I: *mouse* (passa o mouse e ele lê sozinho) ou *tecla* (uma leitura por toque). |
 | **Ctrl+Alt+P** | Telas de escolha (Runeshape, recompensas): lê as opções e mostra o preço de cada uma. |
 
-A lista de tudo que tu avaliou fica em **http://127.0.0.1:8770** (abre sozinha), com os comandos no topo.
+A lista de tudo que tu avaliou fica em **http://127.0.0.1:8770**, com os comandos no topo.
 
 **Cores da janelinha:** cinza = comum · azul = vende (3 ex+) · amarelo = bom (20 ex+) · laranja = tem bala (1 divine+).
 Os preços vêm sempre em divine ou exalted **inteiro**, que é como se vende de verdade no jogo.
@@ -32,12 +32,38 @@ Os preços vêm sempre em divine ou exalted **inteiro**, que é como se vende de
 
 ## Instalar (Windows)
 
-1. Instala o **Python 3.10 ou mais novo**: https://www.python.org/downloads/ (marca **"Add Python to PATH"**).
-2. Baixa este projeto: botão verde **Code > Download ZIP** e extrai numa pasta.
-3. Dá dois cliques em **`INICIAR avaliador.bat`**.
-4. Abre o `dados/perfil.json` (criado na 1ª vez) e coloca o nome da tua **liga** em `"liga"` (ex.: `"Standard"`). Fecha e abre de novo.
+**O que precisa:** Windows, Python 3.10 ou mais novo, internet e o jogo de preferência em **janela sem bordas**. Não precisa instalar mais nada: ele usa só o que vem com o Python.
 
-Não precisa instalar mais nada: usa só o que vem com o Python. O jogo de preferência em **janela sem bordas**.
+1. Instala o **Python**: https://www.python.org/downloads/ (na primeira tela, marca **"Add Python to PATH"**).
+2. Baixa este projeto: botão verde **Code > Download ZIP** e **extrai** numa pasta (não abre de dentro do ZIP).
+3. Dá dois cliques em **`INICIAR avaliador.bat`**. Ele fica rodando escondido, sem janela. Para ver a lista, abre http://127.0.0.1:8770 no navegador.
+4. **Troca a liga (não pula este passo).** Abre `dados/perfil.json` no Bloco de Notas (o arquivo aparece depois da 1ª vez que tu abre o programa), muda a linha da liga e salva:
+
+   ```json
+   "liga": "Conquerors of Wraeclast",
+   ```
+
+   Escreve o nome igual ao do trade, com as aspas e a vírgula.
+5. **Fecha e abre de novo** para a liga valer: no Gerenciador de Tarefas (Ctrl+Shift+Esc), aba *Detalhes*, finaliza o `pythonw.exe` e clica no `INICIAR avaliador.bat` outra vez. Reiniciar o PC também serve. Só clicar de novo no INICIAR **não** troca a liga, porque o programa antigo continua aberto.
+
+> **Preço saindo todo errado?** É a liga. Ele começa na **Standard**, onde o dinheiro vale outra coisa: em 27/12/2026 o divine estava em uns 24 exalted lá e uns 395 na Conquerors of Wraeclast.
+
+**Opcional, no mesmo arquivo:** ele vem de exemplo com uma build de arco. Para ele saber o que serve para ti, muda `"classes_usaveis"` (tipos de item que tu usa), `"palavras_boas"` (atributos que tu procura, em inglês) e `"atributos"` (tua força, destreza e inteligência). O preço funciona sem mexer nisso.
+
+### Já tinha uma versão antiga?
+1. Fecha o avaliador (passo 5 acima).
+2. Baixa o ZIP novo e extrai em outra pasta.
+3. Copia o `dados/perfil.json` da pasta antiga para a `dados` da nova, para não perder a liga.
+4. Abre pelo `INICIAR avaliador.bat` da pasta nova.
+
+### Não funcionou?
+| O que acontece | O que fazer |
+|---|---|
+| "Python nao encontrado" | Instala o Python de novo marcando **"Add Python to PATH"**. |
+| Aperta o atalho e nada aparece | Abre http://127.0.0.1:8770. Se a página não abrir, o avaliador não está rodando. Se abrir, põe o jogo em janela sem bordas. |
+| Preço muito fora | Confere a **liga** (passos 4 e 5). |
+| Aparece pausa no trade | É o limite de consultas do site. Espera uns minutos. |
+| Outro erro | Olha o fim do arquivo `dados/avaliador.log`. |
 
 ### De onde vêm os preços
 - Moedas, runas, essências, gemas: [poe2scout](https://poe2scout.com).
