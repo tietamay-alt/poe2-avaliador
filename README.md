@@ -22,6 +22,14 @@ A lista de tudo que tu avaliou fica em **http://127.0.0.1:8770** (abre sozinha),
 **Cores da janelinha:** cinza = comum · azul = vende (3 ex+) · amarelo = bom (20 ex+) · laranja = tem bala (1 divine+).
 Os preços vêm sempre em divine ou exalted **inteiro**, que é como se vende de verdade no jogo.
 
+## Novidades (27/12/2026)
+
+- **Armadura rara com preço mais certo:** a vida que vem em duas linhas agora é somada, e no fim ele procura peças quase iguais à tua (implícito, nível do item, fraturado).
+- **Preço de quem vende de verdade:** quando a busca é de peça quase igual, vale o começo da lista, não o meio.
+- **Item limpo vale mais:** raro sem craft nenhum é avisado, porque quem compra ainda pode craftar em cima.
+- **Notas dos atributos revistas** com 750 itens raros do trade.
+- **Janelinha:** uma linha por prefixo/sufixo, com o tier, e mostra tudo que entrou no preço.
+
 ## Instalar (Windows)
 
 1. Instala o **Python 3.10 ou mais novo**: https://www.python.org/downloads/ (marca **"Add Python to PATH"**).

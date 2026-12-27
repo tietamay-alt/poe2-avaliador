@@ -2,7 +2,7 @@
 
 - arma e armadura rara só com atributo de tier alto (o jogo mostra 'Tier 3', 'Tier 4'... no nome)
 - única cuja base só tem única barata (poe2scout) some; as caras ficam com o destaque do NeverSink
-- moeda, runa, essência... que não chega a 5 ex some (Alt mostra)
+- orbe some abaixo de 1 ex; runa, essência, líquido... abaixo de 5 ex
 
   python filtro_endgame.py <pasta do NeverSink>
 """
@@ -17,6 +17,7 @@ import filtro_simulador
 DESTINO = Path.home() / "OneDrive/Documentos/My Games/Path of Exile 2"
 NOME = "Tieta - Duelista mapas (limpo).filter"
 UNICA_BARATA, MOEDA_LIXO = 10, 5       # 24/12: 'tô farmando divine, não vou pegar coisa de 1 exalted'
+ORBE_MIN = 1       # 26/12: 'mostra Exalted e não mostra Vaal': orbe empilha e junta aos poucos; o resto segue em MOEDA_LIXO
 BARATAS_NA_MAO = ["Galvanic Wand"]      # Grasp of Undeath: 0,3 a 1 ex no trade, o poe2scout não lista
 NUNCA_ESCONDER = {"Verisium", "Exalted Orb"}
 POB_BASES = Path("E:/Clipador/ferramentas/pob-poe2/src/Data/Bases")
@@ -85,6 +86,14 @@ Show
 	SetFontSize 41
 	MinimapIcon 2 Cyan Square
 
+# Orbe de %OM% a %ML% ex (Vaal, Alchemy, Regal...): discreto, sem som e sem ícone, para ir juntando
+Show
+	BaseType == %ORBES%
+	SetTextColor 28 200 180 255
+	SetBorderColor 28 200 180 160
+	SetBackgroundColor 10 30 30 220
+	SetFontSize 36
+
 # Gema bruta que ele não quer ver (24/12): suporte (~5 ex) e habilidade até o nível 18 (~1 ex). Espírito continua
 Hide
 	BaseType "Uncut Support Gem"
@@ -98,6 +107,10 @@ Hide
 	SetBackgroundColor 20 20 0 0
 
 '''
+
+
+def minimo(p):
+    return ORBE_MIN if p["cat"] == "Currency" else MOEDA_LIXO
 
 
 def unicas_baratas():
@@ -140,7 +153,7 @@ def main():
     a.MERCADO.atualizar()
     baratas, bases, preco = unicas_baratas()
     lixo = sorted(t for t, _ in a.nomes_da_troca().values()
-                  if (p := a.MERCADO.precos.get(t.lower())) and p["cat"] != "Uncut Gems" and p["ex"] < MOEDA_LIXO
+                  if (p := a.MERCADO.precos.get(t.lower())) and p["cat"] != "Uncut Gems" and p["ex"] < minimo(p)
                   and p["qtd"] >= 10 and f'"{t}"' in ns and t not in NUNCA_ESCONDER)
     baratas = sorted(set(baratas) | set(BARATAS_NA_MAO))
     if len(baratas) < 50 or not lixo:
@@ -151,22 +164,25 @@ def main():
     regras = filtro_simulador.regras(tmp)
     tmp.unlink()
     classe = {"Runes": "Augment", "Soul Cores": "Augment", "Idols": "Augment", "Ritual Omens": "Omen"}
-    salvas = []
+    salvas, orbes = [], []
     for t, _ in a.nomes_da_troca().values():
         p = a.MERCADO.precos.get(t.lower())
-        if p and p["cat"] != "Uncut Gems" and p["ex"] >= MOEDA_LIXO and f'"{t}"' in aceito:
+        if p and p["cat"] != "Uncut Gems" and p["ex"] >= minimo(p) and f'"{t}"' in aceito:
             r = filtro_simulador.acha(regras, filtro_simulador.item(t, classe.get(p["cat"], "Stackable Currency"), "Currency"))
             if r is None or r["k"] == "Hide":
-                salvas.append(t)
+                (salvas if p["ex"] >= MOEDA_LIXO else orbes).append(t)
     aspas = lambda l: " ".join(f'"{x}"' for x in l)
     txt = REGRAS
+    for marca, lista in (("%SALVAS%", salvas), ("%ORBES%", orbes)):
+        if not lista:       # BaseType sem nome derruba o filtro inteiro no jogo: sai o bloco todo
+            txt = "\n\n".join(b for b in txt.split("\n\n") if marca not in b)
     for k, v in (("%DATA%", a.time.strftime("%d/%m/%Y")), ("%UB%", str(UNICA_BARATA)), ("%ML%", str(MOEDA_LIXO)),
-                 ("%UNICAS%", aspas(baratas)), ("%MOEDAS%", aspas(lixo)), ("%SALVAS%", aspas(salvas))):
+                 ("%UNICAS%", aspas(baratas)), ("%MOEDAS%", aspas(lixo)), ("%SALVAS%", aspas(salvas)), ("%ORBES%", aspas(orbes)), ("%OM%", str(ORBE_MIN))):
         txt = txt.replace(k, v)
     (DESTINO / NOME).write_text(txt + ns, encoding="utf-8")
     print("gravado:", DESTINO / NOME)
     print(len(baratas), "bases de única barata de", len(bases), "| únicas com preço:", len(preco))
-    print("moedas escondidas:", len(lixo), "| salvas:", salvas)
+    print("moedas escondidas:", len(lixo), "| salvas:", salvas, "| orbes:", orbes)
     for t in ("Frayed Shoes", "Revered Vestments", "Fire Quiver", "Galvanic Wand", "Gold Amulet", "Sapphire Ring", "Utility Belt"):
         print(t, t in baratas, {n: preco.get(n) for n in bases.get(t, ())})
 
