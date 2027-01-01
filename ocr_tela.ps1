@@ -3,7 +3,7 @@
 #      ocr_tela.ps1 -Arquivo C:\print.png              (lê uma imagem pronta)
 # Sai uma linha de texto por linha achada, em UTF-8.
 #      ocr_tela.ps1 -Mouse                              (faixa da tela em volta do mouse)
-param([int]$X = 0, [int]$Y = 0, [int]$L = 0, [int]$A = 0, [string]$Arquivo = "", [switch]$Mouse, [int]$Largura = 1400)
+param([int]$X = 0, [int]$Y = 0, [int]$L = 0, [int]$A = 0, [string]$Arquivo = "", [string]$Guardar = "", [switch]$Mouse, [int]$Largura = 1400)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
@@ -29,6 +29,7 @@ else {
     $g.CopyFromScreen($X, $Y, 0, 0, $orig.Size)
     $g.Dispose()
 }
+if ($Guardar) { $orig.Save($Guardar, [Drawing.Imaging.ImageFormat]::Png) }      # a foto que não deu certo, para conferir depois
 # o texto do jogo é pequeno: ampliar 2x ajuda o OCR (o limite dele é ~2600 px de lado)
 $f = [Math]::Min(2.0, 2560.0 / [Math]::Max($orig.Width, $orig.Height))
 $big = New-Object Drawing.Bitmap ([int]($orig.Width * $f)), ([int]($orig.Height * $f))

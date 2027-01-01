@@ -21,7 +21,7 @@ ORBE_MIN = 1       # 26/12: 'mostra Exalted e não mostra Vaal': orbe empilha e 
 BARATAS_NA_MAO = ["Galvanic Wand"]      # Grasp of Undeath: 0,3 a 1 ex no trade, o poe2scout não lista
 NUNCA_ESCONDER = {"Verisium", "Exalted Orb"}
 POB_BASES = Path("E:/Clipador/ferramentas/pob-poe2/src/Data/Bases")
-ACEITO = DESTINO / "Tieta - Duelista 60+ (semi-strict).filter"      # este o jogo carrega: só uso nomes que estão nele
+ACEITO = DESTINO / "filtros guardados" / "Tieta - Duelista 60+ (semi-strict).filter"      # este o jogo carrega: só uso nomes que estão nele
 
 REGRAS = '''# ================================================================================================
 # Tieta - Duelista, mapas altos, LIMPO. Gerado por poe2-avaliador/ferramentas/filtro_endgame.py em %DATA%

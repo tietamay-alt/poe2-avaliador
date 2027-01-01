@@ -11,7 +11,7 @@ Passa o mouse num item do **Path of Exile 2**, aperta um atalho e ele te diz **q
 | **Ctrl+Alt+C** | Avalia o item: preço, se vale vender, mods bons (★ tier alto) e espaços livres de prefixo/sufixo. Clicar na janelinha abre o trade. |
 | **Ctrl+C** | Igual, sem os tiers dos mods (o Ctrl+D do Exiled Exchange também funciona). Na lista do Currency Exchange, onde o jogo não copia, ele lê o nome no balão e mostra o preço de 1. |
 | **Ctrl+Alt+E** | Marca o item embaixo do mouse como **o que tu está usando** naquele encaixe. Depois, todo Ctrl+Alt+C de peça igual diz **VALE TROCAR / PARECIDO / NÃO TROCA**. |
-| **Ctrl+C de novo** no mesmo item | Se a base for boa, faz a conta do craft: passo a passo, custo e lucro. Só recomenda se o lucro passar de 1 divine. |
+| **Ctrl+C de novo** no mesmo item | Se ele ficou só com a estimativa, pesquisa no trade. A conta do craft (chance, custo e receita) está desligada nesta versão: falta acertar a fonte das chances. |
 | **Ctrl+Alt+I** | Com o inventário ou o baú aberto: põe o preço em cima de cada moeda e soma tudo. |
 | **Ctrl+Alt+I no Ritual** | Com a janela *Favours* aberta: põe o preço em cada Omen, moeda e **item único** (reconhecido pelo desenho). Lixeira = não vale o Tribute; **?** = sem certeza, dá Ctrl+C nele. Depois do reroll, aperta de novo. |
 | **Ctrl+Alt+M** | Troca o modo do Ctrl+Alt+I: *mouse* (passa o mouse e ele lê sozinho) ou *tecla* (uma leitura por toque). |
@@ -21,6 +21,13 @@ A lista de tudo que tu avaliou fica em **http://127.0.0.1:8770**, com os comando
 
 **Cores da janelinha:** cinza = comum · azul = vende (3 ex+) · amarelo = bom (20 ex+) · laranja = tem bala (1 divine+).
 Os preços vêm sempre em divine ou exalted **inteiro**, que é como se vende de verdade no jogo.
+
+## Novidades (01/01/2027)
+
+- **Resposta na hora:** rara mostra PARECE BARATO / BOM / CARO enquanto o trade não confirma, depois que o programa aprende com uns 200 itens teus (precisa do numpy: `py -m pip install numpy`).
+- **Trava menos:** para antes do limite de buscas do site (antes vinham pausas de 10 minutos) e gasta uma busca só em armadura, anel, amuleto e cinto.
+- **Busca com filtros demais** emagrece sozinha em vez de dar erro.
+- **Preço mais certo** em joias, amuletos, únicos e armas com +nível de habilidade.
 
 ## Novidades (27/12/2026)
 
