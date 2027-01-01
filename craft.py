@@ -21,7 +21,7 @@ def sorteaveis(pool, ilvl, piso, alvos):
             continue
         w = sum(t[1] for t in ts)
         ch = tuple(sum(t[1] * passa(t[2], a[tuple(m["n"])]) for t in ts) / w if tuple(m["n"]) in a else 0 for a in alvos)
-        r.append((w, ch, m["l"], frozenset(m["g"]) or frozenset(m["n"])))
+        r.append((w, ch, m["l"], frozenset(m["g"]) or frozenset(m["n"]), [(t[0], t[1]) for t in ts]))
     return r
 
 
@@ -84,7 +84,7 @@ def receitas_raro(pool, ilvl, livre, usados, alvos, px):
         lista = sorteaveis(pool, ilvl, piso, alvos)
         for lado, omen in ((None, None), ("P", "Omen of Sinistral Exaltation"), ("S", "Omen of Dextral Exaltation")):
             if lado and (not livre["P"] or not livre["S"] or px(omen) is None
-                         or not any(b[0] and l == lado for _, b, l, _ in lista)):
+                         or not any(b[0] and l == lado for _, b, l, *_ in lista)):
                 continue        # com um lado só livre o Exalted já cai nele: o Omen seria dinheiro fora
             k, passos, custo = livre[lado] if lado else n, [], 0
             resta = k
@@ -147,4 +147,138 @@ def receitas_magico(pool, base, ilvl, livre, usados, alvos, px, essencias, branc
             # a essência entra primeiro no sorteio só para garantir o lugar dela
             ordem = (meio + antes if eh_ess else antes + meio) + [(lista, None)] * resta
             saida.append({"custo": custo, "dist": encher(ordem, livre, usados, 6000), "passos": passos})
+    return saida
+
+
+def trocar(estado, cap, encher_com, tira, lista, parar, vezes, n=1200, semente=1, opcoes=1, so_cheio=False):
+    """Simula: enche os espaços livres com `encher_com` e depois, até `vezes`, TIRA um atributo e PÕE outro; para quando `parar(k)`.
+
+    estado = [(lado, grupos, guarda?, nível do atributo, fixo?)]; guarda = atributo que dá o preço de hoje (perder = estragou).
+    tira = None (qualquer um), "P", "S" ou "baixo" (Omen of Whittling: o de nível mais baixo). opcoes = quantos o osso mostra para escolher.
+    so_cheio = só tira se não houver espaço (osso). Devolve {vezes: ({k: chance}, usos em média, exalteds em média)},
+    k = (prefixos bons, sufixos bons, prefixos fortes, sufixos fortes, da essência, perdeu algo bom?)."""
+    rnd, marcos = random.Random(semente), sorted(vezes)
+    c, usos, enche = {v: {} for v in marcos}, dict.fromkeys(marcos, 0), 0
+
+    def poe(mods, origem, quantas=1):
+        cheio, us = {l: sum(m[0] == l for m in mods) >= cap for l in "PS"}, set()
+        for m in mods:
+            us |= m[1]
+        op = [x for x in origem if not cheio[x[2]] and not (x[3] & us)]
+        if not op:
+            return
+        sorteio = []
+        for x in rnd.choices(op, [o[0] for o in op], k=quantas):
+            d = rnd.random()
+            sorteio.append((d < x[1][1], d < x[1][0], x))
+        f, b, x = max(sorteio, key=lambda y: y[:2])
+        ts = x[4] if len(x) > 4 else [(99, 1)]
+        nivel = ts[-1][0] if b else rnd.choices([t[0] for t in ts], [t[1] for t in ts])[0]
+        mods.append((x[2], x[3], False, nivel, False, b, f, len(x) > 5))
+
+    guardados = sum(m[2] for m in estado)
+
+    def conta(mods):
+        k = [0, 0, 0, 0, 0]
+        for m in mods:
+            if len(m) > 5:
+                i = m[0] == "S"
+                k[i] += m[5]
+                k[2 + i] += m[6]
+                k[4] += m[7]
+        return (*k, sum(m[2] for m in mods) < guardados)
+
+    for _ in range(n):
+        mods, feito = list(estado), 0
+        k = conta(mods)
+        while encher_com and len(mods) < 2 * cap and not parar(k):
+            antes = len(mods)
+            poe(mods, encher_com)
+            enche += 1
+            k = conta(mods)
+            if len(mods) == antes:
+                break
+        for v in range(1, marcos[-1] + 1):
+            if not (parar(k) and not k[5]) and not k[5]:
+                if not so_cheio or len(mods) >= 2 * cap or (tira in ("P", "S") and sum(m[0] == tira for m in mods) >= cap):
+                    op = [i for i, m in enumerate(mods) if not m[4] and (tira in (None, "baixo") or m[0] == tira)]
+                    if tira == "baixo" and op:
+                        piso = min(mods[i][3] for i in op)
+                        op = [i for i in op if mods[i][3] == piso]
+                    if op:
+                        mods.pop(rnd.choice(op))
+                origem = [x for x in lista if x[2] == tira] if so_cheio and tira in ("P", "S") else lista
+                poe(mods, origem, opcoes)
+                feito += 1
+                k = conta(mods)
+            if v in c:
+                c[v][k] = c[v].get(k, 0) + 1
+                usos[v] += feito
+    return {v: ({k: q / n for k, q in c[v].items()}, usos[v] / n, enche / n) for v in marcos}
+
+
+LADO_OMEN = {"P": "Sinistral", "S": "Dextral"}
+
+
+def receitas_troca(pool, ilvl, estado, cap, alvos, px, paradas, trocas, base, osso):
+    """Raro em que dá para TIRAR o que não presta: Chaos (ou Annul + Exalted) com Omen, Perfect Essence/Alloy e osso.
+    paradas = funções que dizem quando parar; trocas = essências que tiram um e põem um certo; osso = 'Rib', 'Jawbone'... ou None."""
+    lixo = [m for m in estado if not m[2] and not m[4]]
+    livre = 2 * cap - len(estado)
+    saida = []
+    baixo = min((m[3] for m in estado if not m[4]), default=0)
+    omen_ok = {"baixo": bool(lixo) and all(not m[2] for m in estado if not m[4] and m[3] == baixo), None: bool(lixo)}
+    omen_ok.update({l: any(m[0] == l for m in lixo) for l in "PS"})
+
+    def soma(itens):
+        ps = [px(i) for i in itens]
+        return None if None in ps else sum(ps)
+
+    for q, piso in PISO.items():
+        ex = q + "Exalted Orb"
+        if px(ex) is None or not lixo:
+            continue
+        lista = sorteaveis(pool, ilvl, piso, alvos)
+        for tira, ok in omen_ok.items():
+            if not ok or (tira in ("P", "S") and not livre and not any(x[2] == tira and x[1][0] for x in lista)):
+                continue
+            nome = "Omen of Whittling" if tira == "baixo" else f"Omen of {LADO_OMEN[tira]} Erasure" if tira else None
+            modos = [([nome] if nome else []) + [q + "Chaos Orb"]]
+            if tira != "baixo":
+                modos.append(([f"Omen of {LADO_OMEN[tira]} Annulment"] if tira else []) + ["Orb of Annulment", ex])
+            modos = [(soma(m), m) for m in modos if soma(m) is not None]
+            if not modos:
+                continue
+            custo, itens = min(modos, key=lambda m: m[0])
+            for parar in paradas:
+                for v, (dist, usos, enche) in trocar(estado, cap, lista if livre else None, tira, lista, parar, (1, 3, 6)).items():
+                    passos = [{"itens": [ex], "vezes": livre, "poe": 1, "lado": None, "ate": livre > 1}] if livre else []
+                    passos.append({"itens": itens, "vezes": v, "poe": 1, "lado": None, "ate": v > 1, "tira": tira or "qualquer"})
+                    saida.append({"custo": enche * px(ex) + usos * custo, "teto": livre * px(ex) + v * custo, "dist": dist, "passos": passos})
+
+    def uma_vez(itens, lista, tira, opcoes, so_cheio, fim):
+        custo = soma(itens)
+        if custo is not None:
+            dist = trocar(estado, cap, None, tira, lista, lambda k: False, (1,), 3000, opcoes=opcoes, so_cheio=so_cheio)[1][0]
+            saida.append({"custo": custo, "teto": custo, "dist": dist,
+                          "passos": [{"itens": itens, "vezes": 1, "poe": 1, "lado": None, "tira": None if so_cheio and livre else tira or "qualquer", **fim}]})
+
+    for e in trocas:            # tira um e põe o atributo certo da essência
+        alvo = e["b"].get(base)
+        if not alvo or alvo["ilvl"] > ilvl or not lixo or any(frozenset(alvo["g"]) & m[1] for m in estado if m[2] or m[4]):
+            continue
+        ch = tuple(passa(alvo["v"], a[tuple(alvo["n"])]) if tuple(alvo["n"]) in a else 0 for a in alvos)
+        certo = [(1.0, ch, alvo["l"], frozenset(alvo["g"]), [(alvo["ilvl"], 1)], "essência")]
+        for tira in (None, "P", "S"):
+            if not omen_ok[tira] or (tira and tira != alvo["l"] and sum(m[0] == alvo["l"] for m in estado) >= cap):
+                continue
+            uma_vez(([f"Omen of {LADO_OMEN[tira]} Crystallisation"] if tira else []) + [e["n"]], certo, tira, 1, False, {"certo": alvo["n"][0]})
+
+    if osso:                    # 3 opções para escolher; conto 2, porque parte delas são atributos só do osso, sem preço conhecido
+        for nome, piso in (("Preserved ", 0), ("Ancient ", 40)):
+            lista = sorteaveis(pool, ilvl, piso, alvos)
+            for tira in (None, "P", "S"):
+                if not livre and not omen_ok[tira]:
+                    continue
+                uma_vez(([f"Omen of {LADO_OMEN[tira]} Necromancy"] if tira else []) + [nome + osso], lista, tira, 2, True, {"osso": True, "lado": tira})
     return saida

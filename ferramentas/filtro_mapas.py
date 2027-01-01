@@ -279,6 +279,7 @@ def main():
     txt += bloco(f"Única: média abaixo de {UNICA_MOSTRA} ex e nenhuma de {VARIAVEL_MIN}", "Hide", livre + [nomes(resto)], SOME + MUDO)
     ex = [("Exalted Orb", {"ex": 1, "cat": "Currency", "qtd": 0})]
     txt += bloco("Montinho de Verisium", "Hide", ["StackSize < 150", 'BaseType == "Verisium"'], SOME)
+    txt += bloco("Regal Orb: para as waystones (pedido dele, 01/01)", "Show", ['BaseType == "Regal Orb"'], fx[3][2])      # vale menos que o piso, mas ele usa
     txt += bloco("Vaal Orb: para corromper as pedras", "Show", ['BaseType == "Vaal Orb"'], next(e for _, m, e in fx if m <= max(CARO, a.MERCADO.precos["vaal orb"]["ex"])))
     txt += regras_moeda(itens + ex, fx)
     # 30/12: o NeverSink grita com gema de linhagem de 9 ex; aqui entra no preço do dia

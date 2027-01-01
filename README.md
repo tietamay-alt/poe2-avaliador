@@ -24,6 +24,7 @@ Os preços vêm sempre em divine ou exalted **inteiro**, que é como se vende de
 
 ## Novidades (01/01/2027)
 
+- **Waystone:** o Ctrl+C mostra o quanto ela rende de drop (Item Rarity, Pack Size, Monster Rarity) e para que serve: chefe, Ritual, Vaal Orb ou mapa comum. Sem preço e sem gastar busca no trade.
 - **Resposta na hora:** rara mostra PARECE BARATO / BOM / CARO enquanto o trade não confirma, depois que o programa aprende com uns 200 itens teus (precisa do numpy: `py -m pip install numpy`).
 - **Trava menos:** para antes do limite de buscas do site (antes vinham pausas de 10 minutos) e gasta uma busca só em armadura, anel, amuleto e cinto.
 - **Busca com filtros demais** emagrece sozinha em vez de dar erro.

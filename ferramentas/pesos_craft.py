@@ -35,7 +35,23 @@ def main():
         alvo = {b: (x[0][0]["mod"], int(x[0][0]["ilvl"])) for b, x in json.loads(e["tiers"] or "{}").items() if x and x[0] and b in pools}
         if alvo:
             ess.append({"n": e["name_essence"], "b": alvo})
-    a.gravar_json(os.path.join(a.DADOS, "craft_pesos.json"), {"fonte": "craftofexile.com (PoE2 1.0)", "bases": {n: b for n, b in bases.items() if b in pools},
+    trocas = []           # Perfect Essence e Alloy: TIRAM um atributo do raro e põem este
+    for e in d["essences"]["seq"]:
+        if not (e["name_essence"].startswith("Perfect Essence") or "Alloy" in e["name_essence"]):
+            continue
+        alvo = {}
+        for b, x in json.loads(e["tiers"] or "{}").items():
+            if b not in pools or not x or not x[0]:
+                continue
+            m = M[x[0][0]["mod"]]
+            t = (d["tiers"].get(m["id_modifier"], {}).get(b) or [{}])[0]
+            if m["affix"] in ("prefix", "suffix") and ", " not in m["name_modifier"]:
+                alvo[b] = {"n": [a.norm_mod(m["name_modifier"])], "l": m["affix"][0].upper(), "g": json.loads(m["modgroups"] or "[]"),
+                           "ilvl": int(x[0][0]["ilvl"]), "v": json.loads(t.get("nvalues") or "[]")}
+        if alvo:
+            trocas.append({"n": e["name_essence"], "b": alvo})
+    a.gravar_json(os.path.join(a.DADOS, "craft_pesos.json"), {"trocas": trocas,
+                                                              "fonte": "craftofexile.com (PoE2 1.0)", "bases": {n: b for n, b in bases.items() if b in pools},
                                                               "pools": pools, "essencias": ess})
     print(len(pools), "tipos,", sum(map(len, pools.values())), "atributos,", len(ess), "essências")
 

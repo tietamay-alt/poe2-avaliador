@@ -1476,10 +1476,7 @@ def marcar_mods(it):
         return [{"texto": m["texto"], "marcas": ["★"] if m.get("melhor") else [], "tier": None, "nota": 0.0}
                 for m in it["mods"]]
     if eh_waystone(it):
-        for m in it["mods"]:
-            perigo = any(re.search(rx, m["texto"], re.I) for rx, _ in PERIGO_WAYSTONE)
-            saida.append({"texto": m["texto"], "marcas": ["⚠"] if perigo else [], "tier": None, "nota": 0.0})
-        return saida
+        return [{"texto": m["texto"], "marcas": [], "tier": None, "nota": 0.0} for m in it["mods"]]
     for m in it["mods"]:
         if m["tipo"] in ("rune", "enchant") or m["texto"].startswith("Grants Skill"):
             continue
@@ -1962,19 +1959,11 @@ def preco_rara(it, sem_corte=None):
 
 
 # ---------------------------------------------------- waystones ---
-# A waystone não vale pelos mods (eles só deixam o mapa mais difícil); vale pelo TIER e pelo que esses mods
-# somam no topo do item: Item Rarity, Pack Size, Monster Rarity e Waystone Drop Chance. É por isso que quem
-# compra filtra no trade (filtros próprios 'map_*'), então o funil usa esses números.
-PROPS_WAYSTONE = [("item rarity", "map_iir", "Item Rarity"), ("pack size", "map_packsize", "Pack Size"),
-                  ("monster rarity", "map_rare_monsters", "Monster Rarity"),
-                  ("waystone drop chance", "map_bonus", "Drop Chance")]
-# mods que pesam para um Deadeye de pouca vida (o resto só deixa o mapa mais lento)
-PERIGO_WAYSTONE = [(r"less recovery rate", "menos recuperação de vida (o frasco quase não cura)"),
-                   (r"critical hit chance|critical damage bonus", "monstros com muito crítico"),
-                   (r"extra damage as|damage as extra", "monstros com dano extra"),
-                   (r"cannot regenerate|no regeneration", "sem regeneração"),
-                   (r"maximum player resistances|less player resist", "menos resistência máxima"),
-                   (r"curse|cursed", "maldição no jogador")]
+# 01/01/2027, ele: "não quero saber o debuff, quero saber o quão forte elas me dão o drop" e "não é por vender".
+# Então: sem preço, sem busca no trade e sem dificuldade; só os números do topo e para que ela serve.
+# (propriedade, nome, a partir de quanto é MUITO alto, serve para). Bom = 60% disso. Cortes escolhidos por mim com as que ele copiou.
+RENDE_WAYSTONE = [("item rarity", "Item Rarity", 45, "chefe"), ("pack size", "Pack Size", 25, "Ritual"),
+                  ("monster rarity", "Monster Rarity", 50, "Ritual")]
 
 
 def eh_waystone(it):
@@ -1990,55 +1979,24 @@ def props_waystone(it):
     return p
 
 
-def preco_waystone(it):
-    mt = re.search(r"Tier (\d+)", it["base"])
-    tier = int(mt.group(1)) if mt else None
+def renda_waystone(it):
+    """O quanto a waystone rende de drop e o que fazer com ela, para a janelinha. Não gasta busca."""
     pr = props_waystone(it)
-    # na ordem do que o comprador filtra primeiro: Item Rarity, Pack Size, Monster Rarity, Drop Chance
-    usados = [(api, rot, pr[k]) for k, api, rot in PROPS_WAYSTONE if pr.get(k, 0) >= 10]
-    passos = [({}, f"Tier {tier} qualquer")]
-    acum = {}
-    for api, rot, v in usados[:4]:
-        acum = dict(acum, **{api: {"min": math.floor(v * 0.85)}})
-        passos.append((dict(acum), f"+ {rot} {math.floor(v * 0.85)}+"))
-    camadas, achados = [], []
-    for i, (mf, rot) in enumerate(passos):
-        q = consulta_base()
-        q["query"]["type"] = it["base"]
-        if mf:
-            q["query"]["filters"]["map_filters"] = {"filters": mf}
-        res = buscar_trade(q)
-        if not res:
-            break
-        camadas.append(f"{rot}: {res['total']}" + (f" (de {fmt_curto(res['precos'][0])})" if res.get("precos") else ""))
-        if res["total"] == 0:
-            break
-        achados.append(res)
-    # Waystone se vende em volume: 1-2 anúncios caros e velhos são gente pedindo alto, não preço. O preço sai
-    # da camada mais fechada que ainda tem MERCADO (5+ à venda); as mais fechadas que isso viram só um aviso.
-    if not achados:
-        r = resumo_preco(None if not camadas else {"precos": [], "total": 0, "link": "", "fora": []}, "waystones")
-        if camadas:
-            r.update(estado="ok", ex=0, n=0, texto=f"ninguém vendendo Waystone Tier {tier} com esses números")
+    tier = int((re.search(r"Tier (\d+)", it["base"]) or [0, 0])[1])
+    nota = sorted(((pr.get(k, 0) / topo, rot, pr.get(k, 0), uso) for k, rot, topo, uso in RENDE_WAYSTONE), reverse=True)
+    muito, bons = [x for x in nota if x[0] >= 1], [x for x in nota if x[0] >= 0.6]
+    usos = list(dict.fromkeys(x[3] for x in muito))
+    if muito:
+        titulo = "RENDE MUITO: guarda para " + " ou ".join(usos)
     else:
-        com_mercado = [x for x in achados if x["total"] >= 5]
-        base = com_mercado[-1] if com_mercado else achados[0]
-        r = resumo_preco(base, "waystones")
-        topo = achados[-1]
-        if topo is not base and topo.get("precos"):
-            r["texto"] += (f"\nas {topo['total']} mais parecidas com a tua pedem a partir de {fmt_curto(topo['precos'][0])},"
-                           " mas são poucas: preço de quem pede alto, não de quem vende")
-        if base["total"] < 5:
-            r["incerto"] = True
-            r["texto"] = "POUCAS À VENDA: preço incerto\n" + r["texto"]
-    r["busca"] = f"Waystone Tier {tier}: " + (", ".join(f"{rot} {v}" for _, rot, v in usados) or "sem bônus")
-    r["camadas"] = " → ".join(camadas)
-    perigos = [txt for rx, txt in PERIGO_WAYSTONE if re.search(rx, it["texto_mods"], re.I)]
-    uso = f"rodar: +{pr.get('item rarity', 0)}% raridade, +{pr.get('pack size', 0)}% monstros"
-    if perigos:
-        uso += " · cuidado: " + ", ".join(perigos)
-    r["curva"] = uso
-    return r
+        pode_vaal = tier == 15 and not it.get("corrompido")
+        faz = ("deixa rara primeiro" if it["raridade"] != "Rare" and not it.get("corrompido") else "joga o Vaal" if pode_vaal else "mapa comum")
+        titulo = ("RENDE BEM: " if len(bons) >= 2 else "RENDE POUCO: ") + faz
+    linhas = [{"v": f"+{v}%", "t": rot, "obs": "muito alto" if n >= 1 else "bom" if n >= 0.6 else "baixo"} for n, rot, v, _ in nota]
+    linhas += [{"v": f"+{pr[k]}%", "t": rot, "obs": ""} for k, rot in (("monster effectiveness", "Monster Effectiveness"),
+                                                                     ("waystone drop chance", "Waystone Drop Chance")) if pr.get(k)]
+    return {"estado": "ok", "ex": 0, "n": 0, "titulo_lista": titulo, "opcoes": linhas, "texto": titulo,
+            "curva": " · ".join(f"{x['t']} {x['v']}" for x in linhas)}
 
 
 # Cor do veredito, como as raridades do jogo: cinza (comum), azul (vende), amarelo (bom), laranja (tem bala)
@@ -2181,12 +2139,53 @@ def espacos_craft(it):
     return livres_ps(it)
 
 
+VALE_TROCA = re.compile(r"^(?:# to level of all (?:attack|spell) skills|gain #% of damage as extra (?:physical|fire|cold|lightning) damage|"
+                        r"#% increased maximum life)$")          # o que a Perfect Essence põe e a galera paga
+
+
+def estado_craft(it, p, pool):
+    """O raro do jeito que o motor entende: um (lado, grupos, guarda?, nível do atributo, fixo?) por prefixo/sufixo.
+    guarda = entrou na busca do preço ou é procurado: perder esse atributo estraga o item. O resto é lixo, pode tirar."""
+    if it.get("raridade") != "Rare" or it.get("corrompido") or not it.get("com_cab") or it.get("nao_ident") \
+            or any("Mirrored" in o for o in it.get("outros", [])):
+        return []
+    usados = {x for f in (p.get("base_busca") or {}).get("filtros") or [] for x in [f.get("_txt")] + (f.get("_partes") or [])}
+    dano = ({n for k in mais_dano(it) for n in k} | {"#% increased critical hit chance", "#% to critical hit chance", "#% to critical damage bonus"}
+            if ((p.get("base_busca") or {}).get("equip") or {}).get("dps") else set())
+    g = {}
+    for m in it["mods"]:
+        if m.get("afixo") and m.get("lado"):
+            g.setdefault(m["afixo"], []).append(m)
+    r = []
+    for ms in g.values():
+        ns = {norm_mod(m["texto"]) for m in ms}
+        do = next((x for x in pool if set(x["n"]) == ns), None)
+        tier = ms[0].get("tier")
+        nivel = do["t"][-min(tier, len(do["t"]))][0] if do and tier else 1
+        guarda = any(m["texto"] in usados or nota_mod(m) >= 0.3 or norm_mod(m["texto"]) in dano for m in ms)
+        r.append((ms[0]["lado"][0], frozenset(do["g"] if do else ()) or frozenset(ns), guarda, nivel, any(m["tipo"] == "fractured" for m in ms)))
+    return r
+
+
+def pool_craft(it):
+    return pesos_craft().get("pools", {}).get(pesos_craft().get("bases", {}).get(it["base"])) or []
+
+
+def tem_troca(it, p):
+    """Tem atributo que não presta para tirar E algum bom para guardar?"""
+    e = estado_craft(it, p, pool_craft(it))
+    return any(not x[2] and not x[4] for x in e) and any(x[2] for x in e)
+
+
+OSSO = {"armour": "Rib", "weapon": "Jawbone", "accessory": "Collarbone"}
+
+
 def pode_craft(it, p):
     """Vale oferecer a conta do craft? Peça com espaço, com preço, e de um tipo que eu sei comparar.
     01/01/2027: barata também ('não só é barato lixo'): ele quer aprender a craftar; a conta diz se vale ou não."""
     cat = CATEGORIA.get(it["classe"], "")
-    if p.get("estado") != "ok" or not any(espacos_craft(it)) or it.get("ilvl", 0) < 60 \
-            or not pesos_craft().get("bases"):         # sem a tabela de chances, o craft fica desligado
+    if p.get("estado") != "ok" or it.get("ilvl", 0) < 60 or not pesos_craft().get("bases") \
+            or not (any(espacos_craft(it)) or tem_troca(it, p)):         # sem a tabela de chances, o craft fica desligado
         return False
     if it["raridade"] in ("Normal", "Magic"):
         return cat in BONS_CRAFT and it["base"] in pesos_craft().get("bases", {})
@@ -2287,6 +2286,11 @@ def craft_raro(it, p):
     pool_id = pesos_craft()["bases"].get(it["base"])
     pool = pesos_craft().get("pools", {}).get(pool_id) or []
     usados = motor.grupos_do_item(pool, nomes_do_item(it))
+    estado, cap = [] if branco or magico else estado_craft(it, p, pool), 2 if "Jewel" in it["classe"] else 3
+    lixo = {l: sum(x[0] == l and not x[2] and not x[4] for x in estado) for l in "PS"}
+    # cabe = espaço livre + atributo que não presta e dá para tirar (pedido dele, 01/01/2027: o jogo deixa trocar o que já está no item)
+    cabe = {l: livre[l] + lixo[l] for l in "PS"}
+    presos = {x for m in estado if m[2] or m[4] for x in m[1]} if estado else usados
     tem = {n for x in nomes_do_item(it) for n in x}
     ilvl, agora = it.get("ilvl") or 82, p.get("ex") or 0
     def filtro(txt, mn):
@@ -2303,18 +2307,26 @@ def craft_raro(it, p):
         alvo = mais_dano(it)
     else:       # só o que cabe: lado livre, grupo livre e tier que esse item level alcança
         alvo = {(txt,): (lado, mn, nome) for lado, txt, mn, nome in BONS_CRAFT.get(cat, [])
-                if STATS.get(("explicit", txt)) and txt not in tem and livre[lado]}
-    pode = {tuple(m["n"]): m for m in pool if not (set(m["g"]) & usados)}
+                if STATS.get(("explicit", txt)) and txt not in tem and cabe[lado]}
+    pode = {tuple(m["n"]): m for m in pool if not (set(m["g"]) & presos)}
     lista = motor.sorteaveis(list(pode.values()), ilvl, 0, ({k: v[1] for k, v in alvo.items()},) * 2)
-    vivos = {k for k, x in zip([k for k, m in pode.items() if any(t[0] <= ilvl and t[1] for t in m["t"])], lista) if x[1][0] and livre[x[2]]}
+    vivos = {k for k, x in zip([k for k, m in pode.items() if any(t[0] <= ilvl and t[1] for t in m["t"])], lista) if x[1][0] and cabe[x[2]]}
     alvo = {k: v for k, v in alvo.items() if k in vivos}
-    if not alvo:
-        return {"titulo": "NÃO VALE CRAFTAR", "frase": "no espaço livre não cabe nada que suba o preço", "bom": False, "n": 0}
+    if not alvo:          # (todo lugar já ocupado por atributo bom)
+        return {"titulo": "NÃO VALE CRAFTAR", "frase": "nem enchendo nem trocando cabe algo que suba o preço", "bom": False, "n": 0}
     bons = {k: v[1] for k, v in alvo.items()}
     # FORTE = um dos 3 melhores tiers que esse item level alcança: é o que paga (vida 70 sai por 1 ex; vida 200 não)
     forte = dict(bons) if arma else {k: max(bons[k], motor.minimo_forte(pode[k], ilvl)) for k in bons}
     vez = lambda ks: quais(f"{alvo[k][2]} {math.ceil(forte[k])}+" for k in ks)
     todos = [filtro(k[0], forte[k]) for k in alvo]
+
+    # o atributo que só a Perfect Essence põe (tira um e põe esse): uma busca com todos os que servem nesta base
+    trocas = [e for e in pesos_craft().get("trocas", []) if any(lixo.values()) and (e["b"].get(pool_id) or {}).get("ilvl", 99) <= ilvl
+              and VALE_TROCA.match(e["b"][pool_id]["n"][0]) and STATS.get(("explicit", e["b"][pool_id]["n"][0]))
+              and px_craft(e["n"]) is not None and px_craft(e["n"]) < 3 * (MERCADO.divine() or 368)]
+    q_ess = json.loads(json.dumps(q))
+    if equip:
+        q_ess["query"]["filters"]["equipment_filters"] = {"filters": json.loads(json.dumps(equip))}
 
     # 1) por quanto sai pronto
     soma = lambda k: k[2] + k[3]          # k = (prefixos bons, sufixos bons, prefixos fortes, sufixos fortes)
@@ -2359,11 +2371,16 @@ def craft_raro(it, p):
                             lambda k: k[0] and k[1], f"{nm['P']} E {nm['S']}")
         else:
             l = "P" if fs["P"] else "S"
-            if livre[l] >= 2 and len(fs[l]) >= 2:
+            if cabe[l] >= 2 and len(fs[l]) >= 2:
                 g2, ok2, nm2 = [{"type": "count", "value": {"min": 2}, "filters": [f for f, _ in fs[l]]}], lambda k: k[0] + k[1] >= 2, "2 destes: " + nm[l]
         if g2 and r1:
             metas.append((preco_com(q, base + g2), ok2, nm2))
-    if not metas[0][0]:
+    if trocas and metas[0][0]:
+        fe = [filtro(x["n"][0], sum(v[0] if isinstance(v, list) else v for v in x["v"]) / len(x["v"])) for x in (e["b"][pool_id] for e in trocas)]
+        fe = list({f["id"]: f for f in fe}.values())
+        metas.append((preco_com(q_ess, [{"type": "and", "filters": atuais}, {"type": "count", "value": {"min": 1}, "filters": fe}]),
+                      lambda k: len(k) > 4 and k[4], "o atributo da essência"))
+    if not any(m[0] for m in metas):
         return {"titulo": "", "frase": "o trade não respondeu: tenta de novo daqui a pouco", "bom": False, "falhou": True}
     metas = [m for m in metas if m[0] and m[0][1] and m[0][0]]
     if not metas:
@@ -2374,16 +2391,21 @@ def craft_raro(it, p):
         rs = motor.receitas_magico(pool, pool_id, ilvl, livre, usados, (bons, forte), px_craft, pesos_craft().get("essencias", []), branco)
         perde = 0           # raro estragado não vale a base que era
     else:
-        rs, perde = motor.receitas_raro(pool, ilvl, livre, usados, (bons, forte), px_craft), agora
+        rs, perde = motor.receitas_raro(pool, ilvl, livre, usados, (bons, forte), px_craft) if any(livre.values()) else [], agora
+        osso = None if any(m["tipo"] == "desecrated" for m in it["mods"]) else OSSO.get(cat.split(".")[0])
+        rs += motor.receitas_troca(pool, ilvl, estado, cap, (bons, forte), px_craft, [m[1] for m in metas], trocas, pool_id, osso)
+    # perdeu um atributo bom na troca = item estragado, conto zero
+    vale = lambda k: 0 if len(k) > 5 and k[5] else max([perde] + [m[0][0] for m in metas if m[1](k)])
     if not rs:
         return {"titulo": "", "frase": "sem preço das moedas agora", "bom": False, "falhou": True}
     melhor = None
     for r in rs:
         for preco, acerta, nome in metas:
-            ch = sum(v for k, v in r["dist"].items() if acerta(k))
+            ch = sum(v for k, v in r["dist"].items() if acerta(k) and not (len(k) > 5 and k[5]))
             # média: cada resultado vende pelo maior preço que ele alcança
-            med = sum(v * max([perde] + [m[0][0] for m in metas if m[1](k)]) for k, v in r["dist"].items())
-            c = {"ch": ch, "vira": preco[0], "n": preco[1], "link": preco[2], "nome": nome, "r": r, "lucro": med - agora - r["custo"]}
+            med = sum(v * vale(k) for k, v in r["dist"].items())
+            c = {"ch": ch, "vira": preco[0], "n": preco[1], "link": preco[2], "nome": nome, "r": r, "lucro": med - agora - r["custo"],
+                 "estraga": sum(v for k, v in r["dist"].items() if len(k) > 5 and k[5])}
             # o preço mostrado é o da meta que mais pesa no ganho
             c["peso"] = ch * (preco[0] - perde)
             if melhor is None or (c["lucro"], c["peso"]) > (melhor["lucro"], melhor["peso"]):
@@ -2399,10 +2421,21 @@ def contar_craft(c, agora, vira_raro):
     passos = []
     for p in c["r"]["passos"]:
         lado = {"P": " (só prefixo)", "S": " (só sufixo)"}.get(p["lado"], "")
+        if p.get("tira"):
+            lado = {"P": ": troca um prefixo", "S": ": troca um sufixo", "baixo": ": troca o de nível mais baixo"}.get(p["tira"], ": troca um, na sorte")
+            if p.get("certo"):
+                lado += f" por {p['certo'].replace('#', 'X')}"
+        if p.get("osso"):
+            lado += ". No Well of Souls, escolhe o melhor"
+        if p.get("ate"):
+            lado += " (para quando vier)"
         txt = " + ".join(i.replace("Omen of ", "Omen ").replace(" Orb", "").replace("Orb of ", "") for i in p["itens"])
         passos.append({"ids": [x for x in (id_troca(i) for i in p["itens"]) if x], "vezes": p["vezes"],
                        "txt": txt + (": põe 2" if p["poe"] == 2 else "") + lado})
-    linhas = [f"Gasta ~{fmt_curto(custo)} · chance {um_em(c['ch'])}", f"Tem que vir {c['nome']}"]
+    teto = round(c["r"].get("teto") or custo)
+    linhas = [f"Gasta ~{fmt_curto(custo)}" + (f" (até {fmt_curto(teto)})" if teto > custo * 1.3 else "") + f" · chance {um_em(c['ch'])}", f"Tem que vir {c['nome']}"]
+    if c.get("estraga", 0) >= 0.05:
+        linhas.append(f"Risco de estragar: {round(c['estraga'] * 20) * 5}%")
     if bom:
         linhas.append("Veio? Para e vende. Não veio? Larga e tenta em outro")
         if c["n"] < 5:
@@ -2964,7 +2997,7 @@ def novo_item(texto, da_tela=False):
                 return
             velho["forcar"] = True          # ele copiou de novo: quer o preço de verdade
         sem_resposta = p0.get("chute") or p0.get("estado") in ("sem", "erro") and time.time() - velho.get("avaliado", 0) > 60
-        logica_velha = velho.get("versao_preco") != VERSAO_PRECO    # avaliado antes de uma mudança na lógica
+        logica_velha = velho.get("versao_preco") != VERSAO_PRECO or eh_waystone(it) and not p0.get("opcoes")    # avaliado antes de uma mudança na lógica
         if sem_resposta or logica_velha or time.time() - velho.get("avaliado", 0) > 1800:   # sem preço, ou com mais de 30 min
             velho["preco"] = None
             avaliar(velho)
@@ -3594,7 +3627,7 @@ def trabalhador():
                 item["lido"] = it
                 item["preco"] = (preco_pelo_nome(it) if item.get("pelo_trade")
                                  else preco_gema(it) if eh_gema(it)
-                                 else preco_waystone(it) if eh_waystone(it)
+                                 else renda_waystone(it) if eh_waystone(it)
                                  else preco_unica_nao_ident(it) if it.get("nao_ident") and it["raridade"] == "Unique"
                                  else preco_base(it) if it.get("nao_ident")
                                  else preco_unica(it) if it["raridade"] == "Unique"
